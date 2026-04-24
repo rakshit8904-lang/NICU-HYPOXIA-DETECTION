@@ -1,0 +1,316 @@
+{% extends "neonatal_app/base.html" %}
+{% block title %}NeoWatch Dashboard{% endblock %}
+
+{% block extra_css %}
+<style>
+  .page-header {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    margin-bottom: 2rem; padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .page-header h1 {
+    font-family: var(--mono);
+    font-size: 1.6rem; font-weight: 700;
+    color: var(--text);
+  }
+  .page-header h1 span { color: var(--accent); }
+  .page-header p { color: var(--text-muted); font-size: 0.85rem; margin-top: 4px; }
+  .stats-bar {
+    display: flex; gap: 1.5rem; margin-bottom: 2rem;
+  }
+  .stat-chip {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 18px;
+    display: flex; align-items: center; gap: 10px;
+    font-family: var(--mono); font-size: 0.8rem;
+  }
+  .stat-chip .num { font-size: 1.4rem; font-weight: 700; line-height: 1; }
+  .stat-chip.total .num { color: var(--accent); }
+  .stat-chip.crit .num { color: var(--danger); }
+  .stat-chip.warn .num { color: var(--warn); }
+
+  /* Baby grid */
+  .baby-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 1.25rem;
+  }
+  .baby-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.5rem;
+    cursor: pointer;
+    transition: all 0.25s;
+    text-decoration: none; color: inherit;
+    display: block; position: relative; overflow: hidden;
+  }
+  .baby-card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0;
+    height: 3px;
+    background: var(--border);
+    transition: background 0.25s;
+  }
+  .baby-card.normal::before { background: var(--accent2); }
+  .baby-card.warning::before { background: var(--warn); }
+  .baby-card.critical::before { background: var(--danger); }
+  .baby-card:hover { border-color: var(--accent); transform: translateY(-3px); box-shadow: var(--glow); }
+  .baby-card.critical { border-color: rgba(255,61,90,0.4); box-shadow: var(--glow-danger); animation: critical-pulse 2s infinite; }
+  @keyframes critical-pulse {
+    0%,100% { box-shadow: 0 0 15px rgba(255,61,90,0.3); }
+    50% { box-shadow: 0 0 30px rgba(255,61,90,0.6); }
+  }
+  .card-head {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    margin-bottom: 1rem;
+  }
+  .baby-name {
+    font-family: var(--mono); font-size: 0.95rem; font-weight: 700;
+    color: var(--text);
+  }
+  .baby-id { font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; }
+  .status-badge {
+    font-family: var(--mono); font-size: 0.65rem; font-weight: 700;
+    padding: 3px 8px; border-radius: 4px; letter-spacing: 0.08em;
+  }
+  .status-badge.normal { background: rgba(0,255,159,0.15); color: var(--accent2); border: 1px solid rgba(0,255,159,0.3); }
+  .status-badge.warning { background: rgba(255,179,0,0.15); color: var(--warn); border: 1px solid rgba(255,179,0,0.3); }
+  .status-badge.critical { background: rgba(255,61,90,0.15); color: var(--danger); border: 1px solid rgba(255,61,90,0.3); }
+  .vitals-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .vital-mini {
+    background: var(--surface2);
+    border-radius: 6px; padding: 8px 10px;
+  }
+  .vital-mini-label { font-size: 0.65rem; color: var(--text-muted); font-family: var(--mono); }
+  .vital-mini-value { font-family: var(--mono); font-size: 1rem; font-weight: 700; margin-top: 2px; }
+  .vital-mini-value.spo2 { color: var(--accent); }
+  .vital-mini-value.hr { color: #ff9f7a; }
+  .vital-mini-value.temp { color: #c9a0ff; }
+  .vital-mini-value.pf { color: var(--accent2); }
+  .no-data { color: var(--text-muted); font-size: 0.8rem; text-align: center; padding: 1rem 0; }
+  .card-footer { margin-top: 1rem; font-size: 0.72rem; color: var(--text-muted); font-family: var(--mono); }
+
+  /* Add baby modal */
+  .modal-overlay {
+    display: none; position: fixed; inset: 0; z-index: 500;
+    background: rgba(6,13,26,0.88); backdrop-filter: blur(8px);
+    align-items: center; justify-content: center;
+  }
+  .modal-overlay.show { display: flex; }
+  .modal-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 2rem; width: 480px; max-width: 95%;
+  }
+  .modal-title { font-family: var(--mono); color: var(--accent); font-size: 1rem; margin-bottom: 1.5rem; }
+  .form-group { margin-bottom: 1rem; }
+  .form-group label { display: block; font-size: 0.75rem; color: var(--text-muted); margin-bottom: 4px; font-family: var(--mono); }
+  .form-group input, .form-group select {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px 12px; color: var(--text);
+    font-family: var(--sans); font-size: 0.88rem;
+    outline: none; transition: border-color 0.2s;
+  }
+  .form-group input:focus, .form-group select:focus { border-color: var(--accent); }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .modal-actions { display: flex; gap: 1rem; margin-top: 1.5rem; }
+  .empty-state {
+    text-align: center; padding: 4rem 2rem;
+    color: var(--text-muted); font-family: var(--mono);
+  }
+  .empty-state .big { font-size: 3rem; margin-bottom: 1rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>NICU <span>MONITOR</span></h1>
+    <p>Real-time neonatal hypoxia detection &amp; vitals tracking</p>
+  </div>
+  <button class="btn btn-primary" onclick="document.getElementById('add-modal').classList.add('show')">
+    + ADD PATIENT
+  </button>
+</div>
+
+<div class="stats-bar">
+  <div class="stat-chip total">
+    <div>
+      <div class="num" id="stat-total">{{ total }}</div>
+      <div>PATIENTS</div>
+    </div>
+  </div>
+  <div class="stat-chip crit">
+    <div>
+      <div class="num" id="stat-crit">{{ critical_count }}</div>
+      <div>CRITICAL</div>
+    </div>
+  </div>
+  <div class="stat-chip warn">
+    <div>
+      <div class="num" id="stat-warn">{{ warning_count }}</div>
+      <div>WARNING</div>
+    </div>
+  </div>
+</div>
+
+<div class="baby-grid" id="baby-grid">
+  {% for item in baby_data %}
+  {% with baby=item.baby latest=item.latest level=item.alert_level %}
+  <a href="/baby/{{ baby.id }}/"
+     class="baby-card {% if level == 2 %}critical{% elif level == 1 %}warning{% else %}normal{% endif %}"
+     id="baby-card-{{ baby.id }}">
+    <div class="card-head">
+      <div>
+        <div class="baby-name">{{ baby.name }}</div>
+        <div class="baby-id">ID: {{ baby.patient_id }} &middot; {{ baby.ward }}</div>
+      </div>
+      <span class="status-badge {% if level == 2 %}critical{% elif level == 1 %}warning{% else %}normal{% endif %}">
+        {% if level == 2 %}CRITICAL{% elif level == 1 %}WARNING{% else %}NORMAL{% endif %}
+      </span>
+    </div>
+    {% if latest %}
+    <div class="vitals-grid">
+      <div class="vital-mini">
+        <div class="vital-mini-label">SpO₂</div>
+        <div class="vital-mini-value spo2">{{ latest.spo2|floatformat:1 }}%</div>
+      </div>
+      <div class="vital-mini">
+        <div class="vital-mini-label">HEART RATE</div>
+        <div class="vital-mini-value hr">{{ latest.heart_rate|floatformat:0 }} bpm</div>
+      </div>
+      <div class="vital-mini">
+        <div class="vital-mini-label">TEMPERATURE</div>
+        <div class="vital-mini-value temp">{{ latest.temperature|floatformat:1 }}°C</div>
+      </div>
+      <div class="vital-mini">
+        <div class="vital-mini-label">P/F INDEX</div>
+        <div class="vital-mini-value pf">{{ latest.pf_index|floatformat:0 }}</div>
+      </div>
+    </div>
+    <div class="card-footer">Last updated: {{ latest.timestamp|date:"H:i:s" }}</div>
+    {% else %}
+    <div class="no-data">No vitals recorded yet</div>
+    {% endif %}
+  </a>
+  {% endwith %}
+  {% empty %}
+  <div class="empty-state" style="grid-column: 1/-1;">
+    <div class="big">👶</div>
+    <div>No patients registered yet.</div>
+    <div style="margin-top: 8px; font-size: 0.8rem;">Click ADD PATIENT to register a baby.</div>
+  </div>
+  {% endfor %}
+</div>
+
+<!-- Add Baby Modal -->
+<div class="modal-overlay" id="add-modal">
+  <div class="modal-card">
+    <div class="modal-title">REGISTER NEW PATIENT</div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>BABY NAME</label>
+        <input type="text" id="f-name" placeholder="e.g. Baby Raj">
+      </div>
+      <div class="form-group">
+        <label>PATIENT ID</label>
+        <input type="text" id="f-pid" placeholder="e.g. NIC-001">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>DATE OF BIRTH</label>
+        <input type="date" id="f-dob">
+      </div>
+      <div class="form-group">
+        <label>GESTATIONAL AGE (wks)</label>
+        <input type="number" id="f-ga" placeholder="e.g. 32" step="0.1">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>BIRTH WEIGHT (g)</label>
+        <input type="number" id="f-bw" placeholder="e.g. 1800">
+      </div>
+      <div class="form-group">
+        <label>WARD</label>
+        <select id="f-ward">
+          <option>NICU</option><option>PICU</option><option>SCN</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-primary" onclick="addBaby()">REGISTER</button>
+      <button class="btn btn-ghost" onclick="document.getElementById('add-modal').classList.remove('show')">CANCEL</button>
+    </div>
+    <div id="add-msg" style="margin-top:10px;font-size:0.8rem;color:var(--accent2);font-family:var(--mono)"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function addBaby() {
+  const body = {
+    name: document.getElementById('f-name').value,
+    patient_id: document.getElementById('f-pid').value,
+    birth_date: document.getElementById('f-dob').value,
+    gestational_age: document.getElementById('f-ga').value,
+    birth_weight: document.getElementById('f-bw').value,
+    ward: document.getElementById('f-ward').value,
+  };
+  const res = await fetch('/api/babies/add/', { method: 'POST', body: JSON.stringify(body) });
+  const data = await res.json();
+  if (data.status === 'ok') {
+    document.getElementById('add-msg').textContent = 'Patient registered! Refreshing...';
+    setTimeout(() => location.reload(), 800);
+  } else {
+    document.getElementById('add-msg').textContent = 'Error: ' + (data.error || 'Unknown');
+  }
+}
+
+// Poll for status updates every 10 seconds
+async function pollStatus() {
+  const res = await fetch('/api/babies/status/');
+  const data = await res.json();
+  data.babies.forEach(b => {
+    const card = document.getElementById('baby-card-' + b.id);
+    if (!card) return;
+    // Update badge
+    const badge = card.querySelector('.status-badge');
+    const labels = {0:'NORMAL',1:'WARNING',2:'CRITICAL'};
+    const classes = {0:'normal',1:'warning',2:'critical'};
+    if (badge) {
+      badge.textContent = labels[b.alert_level] || 'NORMAL';
+      badge.className = 'status-badge ' + (classes[b.alert_level] || 'normal');
+    }
+    card.className = 'baby-card ' + (classes[b.alert_level] || 'normal');
+    // Update vitals
+    if (b.latest) {
+      const vals = card.querySelectorAll('.vital-mini-value');
+      if (vals[0]) vals[0].textContent = b.latest.spo2?.toFixed(1) + '%';
+      if (vals[1]) vals[1].textContent = b.latest.heart_rate?.toFixed(0) + ' bpm';
+      if (vals[2]) vals[2].textContent = b.latest.temperature?.toFixed(1) + '°C';
+      if (vals[3]) vals[3].textContent = b.latest.pf_index?.toFixed(0);
+    }
+    // Trigger popup if critical
+    if (b.is_critical) {
+      showCriticalAlert(b.id, b.name, `CRITICAL: ${b.name} — Hypoxia risk detected! Immediate attention required.`);
+    }
+  });
+  // Update stats
+  const total = data.babies.length;
+  const crit = data.babies.filter(b => b.alert_level === 2).length;
+  const warn = data.babies.filter(b => b.alert_level === 1).length;
+  document.getElementById('stat-total').textContent = total;
+  document.getElementById('stat-crit').textContent = crit;
+  document.getElementById('stat-warn').textContent = warn;
+}
+setInterval(pollStatus, 10000);
+</script>
+{% endblock %}

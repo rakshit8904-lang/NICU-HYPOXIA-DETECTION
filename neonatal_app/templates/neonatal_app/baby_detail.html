@@ -1,0 +1,479 @@
+{% extends "neonatal_app/base.html" %}
+{% block title %}{{ baby.name }} — NeoWatch{% endblock %}
+
+{% block extra_css %}
+<style>
+  .back-link {
+    display: inline-flex; align-items: center; gap: 6px;
+    color: var(--text-muted); font-family: var(--mono); font-size: 0.78rem;
+    text-decoration: none; margin-bottom: 1.5rem;
+    transition: color 0.2s;
+  }
+  .back-link:hover { color: var(--accent); }
+  .baby-header {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    margin-bottom: 2rem;
+  }
+  .baby-title { font-family: var(--mono); font-size: 1.8rem; font-weight: 700; }
+  .baby-title span { color: var(--accent); }
+  .baby-meta { display: flex; gap: 1.5rem; margin-top: 8px; }
+  .baby-meta-item { font-size: 0.78rem; color: var(--text-muted); }
+  .baby-meta-item strong { color: var(--text); }
+  .alert-badge {
+    font-family: var(--mono); font-size: 0.9rem; font-weight: 700;
+    padding: 8px 16px; border-radius: 8px;
+  }
+  .alert-badge.normal { background: rgba(0,255,159,0.12); color: var(--accent2); border: 1px solid rgba(0,255,159,0.3); }
+  .alert-badge.warning { background: rgba(255,179,0,0.12); color: var(--warn); border: 1px solid rgba(255,179,0,0.3); }
+  .alert-badge.critical { background: rgba(255,61,90,0.12); color: var(--danger); border: 1px solid rgba(255,61,90,0.4); animation: blink 1.2s infinite; }
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+  /* Vitals section */
+  .section-label {
+    font-family: var(--mono); font-size: 0.7rem; color: var(--text-muted);
+    letter-spacing: 0.12em; margin-bottom: 1rem;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .section-label::after {
+    content: ''; flex: 1; height: 1px; background: var(--border);
+  }
+  .vitals-row {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem;
+    margin-bottom: 2rem;
+  }
+  @media (max-width: 700px) { .vitals-row { grid-template-columns: 1fr 1fr; } }
+  .vital-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.25rem 1.25rem 1rem;
+    cursor: pointer; transition: all 0.2s; position: relative;
+    overflow: hidden;
+  }
+  .vital-card:hover { transform: translateY(-3px); }
+  .vital-card.active { border-color: var(--accent-color, var(--accent)); box-shadow: 0 0 20px rgba(var(--accent-rgb, 0,212,255),0.25); }
+  .vital-card::after {
+    content: '▼'; position: absolute; bottom: 8px; right: 10px;
+    font-size: 0.6rem; color: var(--text-muted); transition: color 0.2s;
+  }
+  .vital-card:hover::after { color: var(--accent); }
+  .vital-card-icon { font-size: 1.2rem; margin-bottom: 8px; }
+  .vital-card-label { font-size: 0.68rem; color: var(--text-muted); font-family: var(--mono); letter-spacing: 0.08em; }
+  .vital-card-value {
+    font-family: var(--mono); font-weight: 700;
+    font-size: 2rem; line-height: 1;
+    margin: 4px 0;
+  }
+  .vital-card-unit { font-size: 0.7rem; color: var(--text-muted); }
+  .vital-card.spo2 .vital-card-value { color: var(--accent); }
+  .vital-card.hr .vital-card-value { color: #ff9f7a; }
+  .vital-card.temp .vital-card-value { color: #c9a0ff; }
+  .vital-card.pf .vital-card-value { color: var(--accent2); }
+
+  /* Chart area */
+  .chart-area {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.5rem;
+    margin-bottom: 2rem;
+    transition: all 0.3s;
+  }
+  .chart-area.hidden { display: none; }
+  .chart-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 1.25rem;
+  }
+  .chart-title { font-family: var(--mono); font-size: 0.9rem; font-weight: 700; }
+  .chart-controls { display: flex; gap: 8px; }
+  .chart-tab {
+    font-family: var(--mono); font-size: 0.68rem; padding: 4px 10px;
+    border-radius: 4px; cursor: pointer; border: 1px solid var(--border);
+    background: transparent; color: var(--text-muted); transition: all 0.2s;
+  }
+  .chart-tab.active { border-color: var(--accent); color: var(--accent); background: rgba(0,212,255,0.08); }
+  canvas { width: 100% !important; }
+
+  /* Input form */
+  .vitals-form {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.5rem;
+    margin-bottom: 2rem;
+  }
+  .form-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1rem; }
+  @media (max-width: 700px) { .form-grid { grid-template-columns: 1fr 1fr; } }
+  .form-group label { display: block; font-size: 0.7rem; color: var(--text-muted); margin-bottom: 4px; font-family: var(--mono); }
+  .form-group input {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px 10px; color: var(--text); font-family: var(--mono); font-size: 0.9rem;
+    outline: none; transition: border-color 0.2s;
+  }
+  .form-group input:focus { border-color: var(--accent); }
+  .form-actions { display: flex; gap: 1rem; align-items: center; }
+  .prediction-result {
+    background: var(--surface2); border-radius: 8px;
+    padding: 10px 16px; font-family: var(--mono); font-size: 0.8rem;
+    display: none; align-items: center; gap: 12px;
+  }
+  .prediction-result.show { display: flex; }
+  .pred-level { font-weight: 700; font-size: 1rem; }
+  .pred-level.normal { color: var(--accent2); }
+  .pred-level.warning { color: var(--warn); }
+  .pred-level.critical { color: var(--danger); }
+
+  /* Alert stack */
+  .stack-list { display: flex; flex-direction: column; gap: 6px; }
+  .stack-item {
+    background: var(--surface2); border-radius: 6px;
+    padding: 8px 12px; font-family: var(--mono); font-size: 0.75rem;
+    display: flex; align-items: center; gap: 10px;
+    border-left: 3px solid var(--border);
+  }
+  .stack-item.level-0 { border-left-color: var(--accent2); }
+  .stack-item.level-1 { border-left-color: var(--warn); }
+  .stack-item.level-2 { border-left-color: var(--danger); }
+  .stack-item-time { color: var(--text-muted); font-size: 0.68rem; margin-left: auto; white-space: nowrap; }
+  .two-col { display: grid; grid-template-columns: 2fr 1fr; gap: 1.5rem; }
+  @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<a href="/" class="back-link">← BACK TO DASHBOARD</a>
+
+<div class="baby-header">
+  <div>
+    <div class="baby-title">{{ baby.name }} <span>·</span> {{ baby.patient_id }}</div>
+    <div class="baby-meta">
+      <div class="baby-meta-item"><strong>{{ baby.ward }}</strong> Ward</div>
+      <div class="baby-meta-item">GA: <strong>{{ baby.gestational_age }} wks</strong></div>
+      <div class="baby-meta-item">Birth weight: <strong>{{ baby.birth_weight }}g</strong></div>
+      <div class="baby-meta-item">DOB: <strong>{{ baby.birth_date }}</strong></div>
+    </div>
+  </div>
+  {% if latest %}
+    {% if latest.prediction_level == 2 %}
+      <div class="alert-badge critical" id="status-badge">⚠ CRITICAL</div>
+    {% elif latest.prediction_level == 1 %}
+      <div class="alert-badge warning" id="status-badge">⚡ WARNING</div>
+    {% else %}
+      <div class="alert-badge normal" id="status-badge">✓ NORMAL</div>
+    {% endif %}
+  {% else %}
+    <div class="alert-badge normal" id="status-badge">NO DATA</div>
+  {% endif %}
+</div>
+
+<!-- Submit Vitals -->
+<div class="section-label">SUBMIT VITALS</div>
+<div class="vitals-form">
+  <div class="form-grid">
+    <div class="form-group">
+      <label>SpO₂ (%)</label>
+      <input type="number" id="in-spo2" placeholder="95–100" step="0.1" min="50" max="100">
+    </div>
+    <div class="form-group">
+      <label>HEART RATE (bpm)</label>
+      <input type="number" id="in-hr" placeholder="120–160" step="1">
+    </div>
+    <div class="form-group">
+      <label>TEMPERATURE (°C)</label>
+      <input type="number" id="in-temp" placeholder="36.5–37.5" step="0.1">
+    </div>
+    <div class="form-group">
+      <label>P/F INDEX</label>
+      <input type="number" id="in-pf" placeholder="300–500" step="1">
+    </div>
+  </div>
+  <div class="form-actions">
+    <button class="btn btn-primary" onclick="submitVitals()" id="submit-btn">SUBMIT &amp; PREDICT</button>
+    <button class="btn btn-ghost" onclick="loadDemo()">LOAD DEMO VALUES</button>
+    <div class="prediction-result" id="pred-result">
+      <div>ML PREDICTION:</div>
+      <div class="pred-level" id="pred-label">—</div>
+      <div id="pred-confidence" style="color:var(--text-muted)"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Current Vitals Cards -->
+<div class="section-label">CURRENT VITALS <span style="color:var(--accent);font-size:0.65rem">(CLICK TO VIEW GRAPH)</span></div>
+<div class="vitals-row">
+  <div class="vital-card spo2" onclick="showChart('spo2')">
+    <div class="vital-card-icon">🫁</div>
+    <div class="vital-card-label">SpO₂</div>
+    <div class="vital-card-value" id="v-spo2">{% if latest %}{{ latest.spo2|floatformat:1 }}{% else %}—{% endif %}</div>
+    <div class="vital-card-unit">%</div>
+  </div>
+  <div class="vital-card hr" onclick="showChart('hr')">
+    <div class="vital-card-icon">❤️</div>
+    <div class="vital-card-label">HEART RATE</div>
+    <div class="vital-card-value" id="v-hr">{% if latest %}{{ latest.heart_rate|floatformat:0 }}{% else %}—{% endif %}</div>
+    <div class="vital-card-unit">bpm</div>
+  </div>
+  <div class="vital-card temp" onclick="showChart('temp')">
+    <div class="vital-card-icon">🌡</div>
+    <div class="vital-card-label">TEMPERATURE</div>
+    <div class="vital-card-value" id="v-temp">{% if latest %}{{ latest.temperature|floatformat:1 }}{% else %}—{% endif %}</div>
+    <div class="vital-card-unit">°C</div>
+  </div>
+  <div class="vital-card pf" onclick="showChart('pf')">
+    <div class="vital-card-icon">💨</div>
+    <div class="vital-card-label">P/F INDEX</div>
+    <div class="vital-card-value" id="v-pf">{% if latest %}{{ latest.pf_index|floatformat:0 }}{% else %}—{% endif %}</div>
+    <div class="vital-card-unit">PaO₂/FiO₂</div>
+  </div>
+</div>
+
+<!-- Chart Area -->
+<div class="chart-area hidden" id="chart-area">
+  <div class="chart-header">
+    <div class="chart-title" id="chart-title">SpO₂ vs Time</div>
+    <div class="chart-controls">
+      <button class="chart-tab active" onclick="setLimit(20,this)">20 pts</button>
+      <button class="chart-tab" onclick="setLimit(50,this)">50 pts</button>
+      <button class="chart-tab" onclick="setLimit(100,this)">100 pts</button>
+      <button class="chart-tab" onclick="document.getElementById('chart-area').classList.add('hidden')">✕</button>
+    </div>
+  </div>
+  <canvas id="vital-chart" height="90"></canvas>
+</div>
+
+<div class="two-col">
+  <!-- All charts section -->
+  <div>
+    <div class="section-label">ALL VITALS OVER TIME</div>
+    <div style="display:flex;flex-direction:column;gap:1rem;">
+      <div class="chart-area" style="margin-bottom:0">
+        <div class="chart-header"><div class="chart-title" style="color:var(--accent)">SpO₂ (%)</div></div>
+        <canvas id="chart-spo2" height="60"></canvas>
+      </div>
+      <div class="chart-area" style="margin-bottom:0">
+        <div class="chart-header"><div class="chart-title" style="color:#ff9f7a">Heart Rate (bpm)</div></div>
+        <canvas id="chart-hr" height="60"></canvas>
+      </div>
+      <div class="chart-area" style="margin-bottom:0">
+        <div class="chart-header"><div class="chart-title" style="color:#c9a0ff">Temperature (°C)</div></div>
+        <canvas id="chart-temp" height="60"></canvas>
+      </div>
+      <div class="chart-area" style="margin-bottom:0">
+        <div class="chart-header"><div class="chart-title" style="color:var(--accent2)">P/F Index</div></div>
+        <canvas id="chart-pf" height="60"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alert Stack -->
+  <div>
+    <div class="section-label">ALERT STACK</div>
+    <div class="chart-area" style="margin-bottom:0">
+      <div style="font-family:var(--mono);font-size:0.68rem;color:var(--text-muted);margin-bottom:1rem;">
+        Stack TOP = most recent prediction level. Popup fires when top = 2.
+      </div>
+      <div class="stack-list" id="stack-list">
+        <div style="color:var(--text-muted);font-size:0.8rem;font-family:var(--mono)">Loading...</div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const BABY_ID = {{ baby.id }};
+let currentMetric = 'spo2';
+let currentLimit = 20;
+let mainChart = null;
+const subCharts = {};
+
+const chartConfigs = {
+  spo2: { label: 'SpO₂ (%)', color: '#00d4ff', title: 'SpO₂ vs Time', min: 80, max: 100 },
+  hr:   { label: 'Heart Rate (bpm)', color: '#ff9f7a', title: 'Heart Rate vs Time', min: 80, max: 220 },
+  temp: { label: 'Temperature (°C)', color: '#c9a0ff', title: 'Temperature vs Time', min: 35, max: 40 },
+  pf:   { label: 'P/F Index', color: '#00ff9f', title: 'P/F Index vs Time', min: 0, max: 600 },
+};
+const metricKeys = { spo2: 'spo2', hr: 'heart_rate', temp: 'temperature', pf: 'pf_index' };
+
+const chartDefaults = {
+  responsive: true,
+  interaction: { mode: 'index', intersect: false },
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      backgroundColor: '#0d1b2e',
+      borderColor: '#1e3557',
+      borderWidth: 1,
+      titleColor: '#5a7fa8',
+      bodyColor: '#e0eaff',
+      padding: 10,
+    }
+  },
+  scales: {
+    x: {
+      grid: { color: 'rgba(30,53,87,0.5)' },
+      ticks: { color: '#5a7fa8', font: { family: 'Space Mono', size: 10 }, maxTicksLimit: 8 }
+    },
+    y: {
+      grid: { color: 'rgba(30,53,87,0.5)' },
+      ticks: { color: '#5a7fa8', font: { family: 'Space Mono', size: 10 } }
+    }
+  },
+  elements: { point: { radius: 3, hoverRadius: 6 }, line: { tension: 0.4 } }
+};
+
+function makeDataset(label, color, data) {
+  return {
+    label, data,
+    borderColor: color,
+    backgroundColor: color + '22',
+    fill: true,
+    borderWidth: 2,
+  };
+}
+
+async function loadAllCharts(limit = 50) {
+  const res = await fetch(`/api/vitals/${BABY_ID}/history/?limit=${limit}`);
+  const data = await res.json();
+  const vitals = data.vitals;
+  const labels = vitals.map(v => v.timestamp);
+  const metrics = [
+    { key: 'spo2', canvasId: 'chart-spo2', ...chartConfigs.spo2 },
+    { key: 'heart_rate', canvasId: 'chart-hr', ...chartConfigs.hr },
+    { key: 'temperature', canvasId: 'chart-temp', ...chartConfigs.temp },
+    { key: 'pf_index', canvasId: 'chart-pf', ...chartConfigs.pf },
+  ];
+  metrics.forEach(m => {
+    const ctx = document.getElementById(m.canvasId).getContext('2d');
+    if (subCharts[m.canvasId]) subCharts[m.canvasId].destroy();
+    subCharts[m.canvasId] = new Chart(ctx, {
+      type: 'line',
+      data: { labels, datasets: [makeDataset(m.label, m.color, vitals.map(v => v[m.key]))] },
+      options: { ...chartDefaults, scales: { ...chartDefaults.scales, y: { ...chartDefaults.scales.y, min: m.min, max: m.max } } }
+    });
+  });
+}
+
+async function showChart(metric) {
+  document.querySelectorAll('.vital-card').forEach(c => c.classList.remove('active'));
+  event.currentTarget.classList.add('active');
+  currentMetric = metric;
+  document.getElementById('chart-area').classList.remove('hidden');
+  document.getElementById('chart-title').textContent = chartConfigs[metric].title;
+  await refreshMainChart();
+}
+
+async function refreshMainChart() {
+  const res = await fetch(`/api/vitals/${BABY_ID}/history/?limit=${currentLimit}`);
+  const data = await res.json();
+  const vitals = data.vitals;
+  const labels = vitals.map(v => v.timestamp);
+  const cfg = chartConfigs[currentMetric];
+  const key = metricKeys[currentMetric];
+  const values = vitals.map(v => v[key]);
+  const ctx = document.getElementById('vital-chart').getContext('2d');
+  if (mainChart) mainChart.destroy();
+  mainChart = new Chart(ctx, {
+    type: 'line',
+    data: { labels, datasets: [makeDataset(cfg.label, cfg.color, values)] },
+    options: { ...chartDefaults, scales: { ...chartDefaults.scales, y: { ...chartDefaults.scales.y, min: cfg.min, max: cfg.max } } }
+  });
+}
+
+function setLimit(n, btn) {
+  currentLimit = n;
+  document.querySelectorAll('.chart-tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  refreshMainChart();
+}
+
+async function loadAlertStack() {
+  const res = await fetch(`/api/alerts/${BABY_ID}/stack/`);
+  const data = await res.json();
+  const list = document.getElementById('stack-list');
+  if (!data.stack.length) {
+    list.innerHTML = '<div style="color:var(--text-muted);font-size:0.8rem;font-family:var(--mono)">No alerts yet.</div>';
+    return;
+  }
+  const labels = {0: '✓ NORMAL', 1: '⚡ WARNING', 2: '⚠ CRITICAL'};
+  list.innerHTML = data.stack.slice(0, 12).map((s, i) =>
+    `<div class="stack-item level-${s.level}">
+      ${i === 0 ? '<span style="color:var(--accent);font-size:0.65rem">TOP▶</span>' : ''}
+      <span>${labels[s.level] || s.level}</span>
+      <span class="stack-item-time">${s.timestamp?.slice(11,19) || ''}</span>
+    </div>`
+  ).join('');
+  // Trigger critical popup if stack top == 2
+  if (data.is_critical) {
+    showCriticalAlert(BABY_ID, '{{ baby.name }}', `CRITICAL: {{ baby.name }} — Hypoxia risk detected!`);
+  }
+}
+
+async function submitVitals() {
+  const btn = document.getElementById('submit-btn');
+  btn.textContent = 'PROCESSING...'; btn.disabled = true;
+  const body = {
+    baby_id: BABY_ID,
+    spo2: parseFloat(document.getElementById('in-spo2').value),
+    heart_rate: parseFloat(document.getElementById('in-hr').value),
+    temperature: parseFloat(document.getElementById('in-temp').value),
+    pf_index: parseFloat(document.getElementById('in-pf').value),
+  };
+  try {
+    const res = await fetch('/api/vitals/submit/', { method: 'POST', body: JSON.stringify(body) });
+    const data = await res.json();
+    if (data.status === 'ok') {
+      const levels = {0:'NORMAL', 1:'WARNING', 2:'CRITICAL'};
+      const label = document.getElementById('pred-label');
+      label.textContent = levels[data.prediction_level];
+      label.className = 'pred-level ' + levels[data.prediction_level].toLowerCase();
+      const conf = data.confidence;
+      document.getElementById('pred-confidence').textContent =
+        `N:${conf[0]||0}% W:${conf[1]||0}% C:${conf[2]||0}%`;
+      document.getElementById('pred-result').classList.add('show');
+      // Update current vitals display
+      document.getElementById('v-spo2').textContent = body.spo2.toFixed(1);
+      document.getElementById('v-hr').textContent = body.heart_rate.toFixed(0);
+      document.getElementById('v-temp').textContent = body.temperature.toFixed(1);
+      document.getElementById('v-pf').textContent = body.pf_index.toFixed(0);
+      // Update badge
+      const badge = document.getElementById('status-badge');
+      const badgeMap = {0:['normal','✓ NORMAL'], 1:['warning','⚡ WARNING'], 2:['critical','⚠ CRITICAL']};
+      const [cls, txt] = badgeMap[data.prediction_level];
+      badge.className = 'alert-badge ' + cls; badge.textContent = txt;
+      // Refresh charts
+      await loadAllCharts(); await loadAlertStack();
+      if (mainChart) await refreshMainChart();
+      // Popup if critical
+      if (data.is_critical) showCriticalAlert(BABY_ID, '{{ baby.name }}', `CRITICAL: {{ baby.name }} — Hypoxia risk!`);
+    }
+  } catch(e) { alert('Error: ' + e.message); }
+  btn.textContent = 'SUBMIT & PREDICT'; btn.disabled = false;
+}
+
+function loadDemo() {
+  const demos = [
+    [97, 140, 37.0, 420],   // normal
+    [92, 165, 37.8, 260],   // warning
+    [85, 185, 38.8, 150],   // critical
+  ];
+  const d = demos[Math.floor(Math.random() * demos.length)];
+  document.getElementById('in-spo2').value = d[0];
+  document.getElementById('in-hr').value = d[1];
+  document.getElementById('in-temp').value = d[2];
+  document.getElementById('in-pf').value = d[3];
+}
+
+// Init on load
+(async () => {
+  await loadAllCharts();
+  await loadAlertStack();
+})();
+
+// Poll every 15s
+setInterval(async () => {
+  await loadAlertStack();
+}, 15000);
+</script>
+{% endblock %}
